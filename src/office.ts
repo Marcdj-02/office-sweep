@@ -10,6 +10,9 @@ import { modifyDocument } from "./rels/document";
 import { ModifyReturn, Image } from "./types";
 import { generateHash } from "./utils/random";
 
+const MAIN_DOCUMENT =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
+
 const relationshipTypes: Record<
   string,
   (
@@ -22,7 +25,7 @@ const relationshipTypes: Record<
     modifyCoreProperties,
   "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail":
     modifyThumbnail,
-  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument":
+  [MAIN_DOCUMENT]:
     modifyDocument,
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties":
     modifyExtendedProperties,
@@ -72,6 +75,14 @@ export async function officeSweep(sourcePath: string, options: SweepOptions) {
   const zip = await JSZip.loadAsync(buffer);
 
   const relationships = await getInternalRelationships(zip, "_rels/.rels");
+
+  // Strict Open XML uses other relationship types. Without this check such a
+  // file would be written out unswept.
+  if (!relationships.some(({ Type }) => Type === MAIN_DOCUMENT)) {
+    throw new Error(
+      "No main document found: Strict Open XML files are not supported"
+    );
+  }
 
   let images: Image[] = [];
 
