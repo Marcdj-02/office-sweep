@@ -117,7 +117,7 @@ type SweepOptions = {
 | `comments.legacy`           | `boolean` | Remove legacy comments (Office 2006 spec)                |
 | `authors`                   | `boolean` | Remove the authors list                                  |
 | `view`                      | `boolean` | Remove saved view/window settings                        |
-| `image.metadata`            | `boolean` | Remove metadata embedded in images                       |
+| `image.metadata`            | `boolean` | Remove metadata from JPEG and PNG images, without re-encoding them |
 | `image.hanging`             | `boolean` | Remove unused/orphaned images                            |
 
 ### Word options (`remove.word`)
