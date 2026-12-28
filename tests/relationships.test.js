@@ -271,3 +271,24 @@ test("strips images used only on masters, layouts and themes", async () => {
     );
   }
 });
+
+test("rejects a Strict Open XML file instead of leaving it unswept", async () => {
+  const strict = "http://purl.oclc.org/ooxml/officeDocument/relationships";
+
+  await assert.rejects(
+    sweep(
+      "docx",
+      {
+        "_rels/.rels": rels([`${strict}/officeDocument`, "word/document.xml"]),
+        "word/document.xml": "<w:document/>",
+        "word/_rels/document.xml.rels": rels([
+          `${strict}/comments`,
+          "comments.xml",
+        ]),
+        "word/comments.xml": "Jane Doe",
+      },
+      { word: { comments: true } }
+    ),
+    /No main document found/
+  );
+});
