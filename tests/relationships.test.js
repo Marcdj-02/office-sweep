@@ -4,6 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 const JSZip = require("jszip");
+const { PNG } = require("pngjs");
 const { officeSweep } = require("../dist/index.js");
 
 const RELATIONSHIPS =
@@ -19,7 +20,9 @@ const LINKED_IMAGE = [
 function rels(...relationships) {
   const items = relationships.map(
     ([type, target, attributes = ""], index) =>
-      `<Relationship Id="rId${index + 1}" Type="${RELATIONSHIPS}/${type}" Target="${target}" ${attributes}/>`
+      `<Relationship Id="rId${index + 1}" Type="${
+        type.startsWith("http") ? type : `${RELATIONSHIPS}/${type}`
+      }" Target="${target}" ${attributes}/>`
   );
   return `<Relationships>${items.join("")}</Relationships>`;
 }
@@ -128,4 +131,143 @@ test("accepts a Word document whose only relationship is a linked image", async 
     await swept.file("word/_rels/document.xml.rels").async("string"),
     /https:\/\/example\.org\/a\.png/
   );
+});
+
+test("accepts parts without a relationships file", async () => {
+  const document = await sweep(
+    "docx",
+    {
+      "_rels/.rels": rels(["officeDocument", "word/document.xml"]),
+      "word/document.xml": "<w:document/>",
+    },
+    { word: { comments: true } }
+  );
+  assert.ok(document.file("word/document.xml"));
+
+  const presentation = await sweep(
+    "pptx",
+    {
+      "_rels/.rels": rels(["officeDocument", "ppt/presentation.xml"]),
+      "ppt/presentation.xml":
+        '<p:presentation><p:sldIdLst><p:sldId r:id="rId1"/></p:sldIdLst></p:presentation>',
+      "ppt/_rels/presentation.xml.rels": rels(["slide", "slides/slide1.xml"]),
+      "ppt/slides/slide1.xml": "<p:sld/>",
+    },
+    { ppt: { notes: true } }
+  );
+  assert.ok(presentation.file("ppt/slides/slide1.xml"));
+});
+
+test("rejects a relationship to a part that is not in the file", async () => {
+  await assert.rejects(
+    sweep(
+      "pptx",
+      {
+        "_rels/.rels": rels(["officeDocument", "ppt/presentation.xml"]),
+        "ppt/presentation.xml": "<p:presentation/>",
+        "ppt/_rels/presentation.xml.rels": rels(["slide", "slides/gone.xml"]),
+      },
+      { ppt: { notes: true } }
+    ),
+    /File not found: ppt\/slides\/gone\.xml/
+  );
+});
+
+test("removes every Word comment, the commenters, and prints nothing", async (t) => {
+  const microsoft = "http://schemas.microsoft.com/office";
+  const commentParts = {
+    "comments.xml": "comments",
+    "commentsExtended.xml": `${microsoft}/2011/relationships/commentsExtended`,
+    "commentsIds.xml": `${microsoft}/2016/09/relationships/commentsIds`,
+    "commentsExtensible.xml": `${microsoft}/2018/08/relationships/commentsExtensible`,
+    "people.xml": `${microsoft}/2011/relationships/people`,
+  };
+  const comment = (id) =>
+    `<w:commentRangeStart w:id="${id}"/><w:t>text ${id}</w:t><w:commentRangeEnd w:id="${id}"/><w:commentReference w:id="${id}"/>`;
+
+  const files = {
+    "_rels/.rels": rels(["officeDocument", "word/document.xml"]),
+    "word/document.xml": `<w:document>${comment(0)}${comment(1)}</w:document>`,
+    "word/styles.xml": "<w:styles/>",
+    "word/_rels/document.xml.rels": rels(
+      ["styles", "styles.xml"],
+      ...Object.entries(commentParts).map(([name, type]) => [type, name])
+    ),
+  };
+  for (const name of Object.keys(commentParts)) {
+    files[`word/${name}`] = "Jane Doe";
+  }
+
+  const log = t.mock.method(console, "log", () => {});
+  const swept = await sweep("docx", files, { word: { comments: true } });
+  const logCount = log.mock.callCount();
+  log.mock.restore();
+
+  assert.equal(logCount, 0);
+  assert.equal(
+    await swept.file("word/document.xml").async("string"),
+    "<w:document><w:t>text 0</w:t><w:t>text 1</w:t></w:document>"
+  );
+  const remaining = await swept
+    .file("word/_rels/document.xml.rels")
+    .async("string");
+  assert.match(remaining, /styles\.xml/);
+  for (const name of Object.keys(commentParts)) {
+    assert.equal(swept.file(`word/${name}`), null);
+    assert.ok(!remaining.includes(name), `${name} is still referenced`);
+  }
+});
+
+test("strips images used only on masters, layouts and themes", async () => {
+  const plain = PNG.sync.write(new PNG({ width: 2, height: 2 }));
+  const image = Buffer.concat([plain, Buffer.from("SECRET-AUTHOR")]);
+  const names = ["master", "layout", "theme", "notesMaster", "handoutMaster"];
+
+  const files = {
+    "_rels/.rels": rels(["officeDocument", "ppt/presentation.xml"]),
+    "ppt/presentation.xml": "<p:presentation/>",
+    "ppt/_rels/presentation.xml.rels": rels(
+      ["slideMaster", "slideMasters/slideMaster1.xml"],
+      ["notesMaster", "notesMasters/notesMaster1.xml"],
+      ["handoutMaster", "handoutMasters/handoutMaster1.xml"]
+    ),
+    "ppt/slideMasters/slideMaster1.xml": "<p:sldMaster/>",
+    "ppt/slideMasters/_rels/slideMaster1.xml.rels": rels(
+      ["image", "../media/master.png"],
+      ["slideLayout", "../slideLayouts/slideLayout1.xml"],
+      ["theme", "../theme/theme1.xml"]
+    ),
+    "ppt/slideLayouts/slideLayout1.xml": "<p:sldLayout/>",
+    "ppt/slideLayouts/_rels/slideLayout1.xml.rels": rels(
+      ["slideMaster", "../slideMasters/slideMaster1.xml"],
+      ["image", "../media/layout.png"]
+    ),
+    "ppt/theme/theme1.xml": "<a:theme/>",
+    "ppt/theme/_rels/theme1.xml.rels": rels(["image", "../media/theme.png"]),
+    "ppt/notesMasters/notesMaster1.xml": "<p:notesMaster/>",
+    "ppt/notesMasters/_rels/notesMaster1.xml.rels": rels([
+      "image",
+      "../media/notesMaster.png",
+    ]),
+    "ppt/handoutMasters/handoutMaster1.xml": "<p:handoutMaster/>",
+    "ppt/handoutMasters/_rels/handoutMaster1.xml.rels": rels([
+      "image",
+      "../media/handoutMaster.png",
+    ]),
+  };
+  for (const name of names) {
+    files[`ppt/media/${name}.png`] = image;
+  }
+
+  const swept = await sweep("pptx", files, {
+    ppt: { image: { metadata: true } },
+  });
+
+  for (const name of names) {
+    assert.deepEqual(
+      await swept.file(`ppt/media/${name}.png`).async("nodebuffer"),
+      plain,
+      `${name}.png still has metadata`
+    );
+  }
 });

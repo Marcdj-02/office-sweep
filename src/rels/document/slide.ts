@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { SweepOptions } from "../../office";
 import { addRelativePath, getRelsPath } from "../../utils/paths";
-import { getInternalRelationships } from "../../utils/rels";
+import { getPartRelationships } from "../../utils/rels";
 import { modifyNotesSlide } from "./slide/notesSlide";
 import { modifyModernComments } from "./slide/comments/modernComments";
 import { modifyLegacyComments } from "./slide/comments/legacyComments";
@@ -38,7 +38,7 @@ export async function modifySlide(
 ): Promise<ModifyReturn> {
   const relsPath = getRelsPath(slidePath);
 
-  const relationships = await getInternalRelationships(zip, relsPath);
+  const relationships = await getPartRelationships(zip, slidePath);
 
   let images: Image[] = [];
 
