@@ -2,7 +2,8 @@ import JSZip from "jszip";
 import { SweepOptions } from "../office";
 import { Image, ModifyReturn } from "../types";
 import { getRelsPath } from "../utils/paths";
-import { getFileJson } from "../utils/xml";
+import { getInternalRelationships } from "../utils/rels";
+import { getFileJson, toArray } from "../utils/xml";
 import { modifyAuthors } from "./document/authors";
 import { modifyCommentAuthors } from "./document/commentAuthors";
 import { modifySlide } from "./document/slide";
@@ -64,17 +65,14 @@ export async function modifyDocument(
   const slideIdList = (() => {
     if (documentType !== 'ppt') return [];
 
-    return json["p:presentation"]["p:sldIdLst"]["p:sldId"].map(
+    return toArray(json["p:presentation"]["p:sldIdLst"]?.["p:sldId"]).map(
       (s: any) => s["_attributes"]["r:id"]
     )
   })()
 
   const relsPath = getRelsPath(documentPath);
 
-  const rels = await getFileJson(zip, relsPath);
-
-  const relationships: { Id: string; Type: string; Target: string }[] =
-    rels.Relationships.Relationship.map((r: any) => r._attributes);
+  const relationships = await getInternalRelationships(zip, relsPath);
 
   let images: Image[] = [];
 

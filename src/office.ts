@@ -2,7 +2,7 @@ import JSZip from "jszip";
 import fs from "fs";
 import path from "path";
 import { cwd } from "process";
-import { getFileJson } from "./utils/xml";
+import { getInternalRelationships } from "./utils/rels";
 import { modifyCoreProperties } from "./rels/core";
 import { modifyExtendedProperties } from "./rels/app";
 import { modifyThumbnail } from "./rels/thumbnail";
@@ -71,11 +71,7 @@ export async function officeSweep(sourcePath: string, options: SweepOptions) {
   // 3. Create a zip object
   const zip = await JSZip.loadAsync(buffer);
 
-  const rels = await getFileJson(zip, "_rels/.rels");
-
-  const relationships = Array.isArray(rels.Relationships.Relationship)
-    ? rels.Relationships.Relationship.map((r: any) => r._attributes)
-    : [rels.Relationships.Relationship._attributes];
+  const relationships = await getInternalRelationships(zip, "_rels/.rels");
 
   let images: Image[] = [];
 
