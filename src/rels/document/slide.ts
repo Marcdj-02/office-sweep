@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { SweepOptions } from "../../office";
 import { addRelativePath, getRelsPath } from "../../utils/paths";
-import { getFileJson } from "../../utils/xml";
+import { getPartRelationships } from "../../utils/rels";
 import { modifyNotesSlide } from "./slide/notesSlide";
 import { modifyModernComments } from "./slide/comments/modernComments";
 import { modifyLegacyComments } from "./slide/comments/legacyComments";
@@ -38,20 +38,11 @@ export async function modifySlide(
 ): Promise<ModifyReturn> {
   const relsPath = getRelsPath(slidePath);
 
-  const rels = await getFileJson(zip, relsPath);
-
-  const relationships: { Id: string; Type: string; Target: string }[] =
-    Array.isArray(rels.Relationships.Relationship)
-      ? rels.Relationships.Relationship.map((r: any) => r._attributes)
-      : [rels.Relationships.Relationship._attributes];
+  const relationships = await getPartRelationships(zip, slidePath);
 
   let images: Image[] = [];
 
   for (const relationship of relationships) {
-    if (relationship.Target === "NULL"){
-      continue;
-    }
-    
     const modifyFunction = relationshipTypes[relationship.Type];
 
     if (modifyFunction) {

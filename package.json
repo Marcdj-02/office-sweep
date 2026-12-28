@@ -47,7 +47,7 @@
     "build": "tsup src/index.ts --format cjs,esm --dts",
     "build:watch": "tsup src/index.ts --format cjs,esm --dts --watch",
     "lint": "tsc --noEmit",
-    "test": "npm run build && node --test tests/pptx/imageMetadata.test.js"
+    "test": "npm run build && node --test tests/pptx/imageMetadata.test.js tests/relationships.test.js"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

@@ -2,9 +2,11 @@ import JSZip from "jszip";
 import { SweepOptions } from "../office";
 import { Image, ModifyReturn } from "../types";
 import { getRelsPath } from "../utils/paths";
-import { getFileJson } from "../utils/xml";
+import { getPartRelationships } from "../utils/rels";
+import { getFileJson, toArray } from "../utils/xml";
 import { modifyAuthors } from "./document/authors";
 import { modifyCommentAuthors } from "./document/commentAuthors";
+import { modifyMaster } from "./document/master";
 import { modifySlide } from "./document/slide";
 import { modifyLegacyComments } from "./document/slide/comments/legacyComments";
 import { modifyImage } from "./document/slide/image";
@@ -22,7 +24,7 @@ const relationshipTypes: Record<
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide":
     modifySlide,
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster":
-    null,
+    modifyMaster,
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles":
     null,
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme":
@@ -30,18 +32,27 @@ const relationshipTypes: Record<
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/viewProps":
     modifyViewProps,
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster":
-    null,
+    modifyMaster,
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/presProps":
     null,
   "http://schemas.microsoft.com/office/2018/10/relationships/authors":
     modifyAuthors,
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/handoutMaster":
-    null,
+    modifyMaster,
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/commentAuthors":
     modifyCommentAuthors,
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image":
     modifyImage,
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments":
+    modifyLegacyComments,
+  // Word keeps the replies, ids, dates and names of the commenters in parts of their own
+  "http://schemas.microsoft.com/office/2011/relationships/commentsExtended":
+    modifyLegacyComments,
+  "http://schemas.microsoft.com/office/2016/09/relationships/commentsIds":
+    modifyLegacyComments,
+  "http://schemas.microsoft.com/office/2018/08/relationships/commentsExtensible":
+    modifyLegacyComments,
+  "http://schemas.microsoft.com/office/2011/relationships/people":
     modifyLegacyComments,
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings": null,
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable": null,
@@ -64,17 +75,14 @@ export async function modifyDocument(
   const slideIdList = (() => {
     if (documentType !== 'ppt') return [];
 
-    return json["p:presentation"]["p:sldIdLst"]["p:sldId"].map(
+    return toArray(json["p:presentation"]["p:sldIdLst"]?.["p:sldId"]).map(
       (s: any) => s["_attributes"]["r:id"]
     )
   })()
 
   const relsPath = getRelsPath(documentPath);
 
-  const rels = await getFileJson(zip, relsPath);
-
-  const relationships: { Id: string; Type: string; Target: string }[] =
-    rels.Relationships.Relationship.map((r: any) => r._attributes);
+  const relationships = await getPartRelationships(zip, documentPath);
 
   let images: Image[] = [];
 
@@ -125,16 +133,14 @@ export async function modifyDocument(
     }
 
     const replacePatterns = [
-      /<w:commentRangeStart[^>]*?\/>/,
-      /<w:commentRangeEnd[^>]*?\/>/,
-      /<w:commentReference[^>]*?\/>/,
+      /<w:commentRangeStart[^>]*?\/>/g,
+      /<w:commentRangeEnd[^>]*?\/>/g,
+      /<w:commentReference[^>]*?\/>/g,
     ];
 
     for (const pattern of replacePatterns) {
       documentContent = documentContent.replace(pattern, "");
     }
-
-    console.log(documentContent);
 
     zip.file(documentPath, documentContent);
   }
